@@ -233,7 +233,12 @@
     border-radius: 6px;
     padding: 8px 12px;
     font-size: 13px;
+    line-height: 1.6;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
   }
+  .hint { margin-top: 10px; font-size: 12px; line-height: 1.6; color: var(--text2); }
+  .hint code { font-family: var(--mono); color: var(--text); }
 
   /* ── Stats ── */
   .stats-row {
@@ -406,7 +411,7 @@
           <input type="text" id="cfg-name" value="cfg-01" placeholder="cfg-01" />
         </div>
         <div class="field">
-          <label>Ký tự nối zone (alias Storgae - Server)</label>
+          <label>Ký tự nối zone (alias Server - Storage)</label>
           <input type="text" id="zone-separator" value="_" placeholder="_" />
         </div>
         <div class="field">
@@ -414,6 +419,7 @@
           <input type="text" id="chunk-size" value="8" placeholder="8" />
         </div>
       </div>
+      <p class="hint">⚠ <code>cfgenable</code> thay toàn bộ zoning đang chạy trên fabric bằng config này. Xem config đang chạy bằng <code>cfgactvshow</code> trước khi dán lệnh; fabric đã có zoning thì nhập đúng tên config đó và đổi <code>cfgcreate</code> thành <code>cfgadd</code>.</p>
     </div>
   </div>
 
@@ -444,6 +450,72 @@
 </div>
 
 <script>
+  /* Giữ dòng trống ở giữa để alias và pWWN không lệch dòng, chỉ bỏ dòng trống ở cuối */
+  function readLines(text) {
+    const a = text.split('\n').map(s => s.trim());
+    while (a.length && !a[a.length - 1]) a.pop();
+    return a;
+  }
+
+  /* Ghép 2 cột theo đúng số dòng. Trả về null nếu 2 cột lệch số dòng và người dùng chọn không import */
+  function pairLines(nameText, wwpnText) {
+    const names = readLines(nameText), wwpns = readLines(wwpnText);
+    if (names.length && wwpns.length && names.length !== wwpns.length &&
+        !confirm(`Cột alias có ${names.length} dòng nhưng cột pWWN có ${wwpns.length} dòng, có thể bị lệch dòng (gán nhầm pWWN).\n\nVẫn import?`)) return null;
+    return Array.from({ length: Math.max(names.length, wwpns.length) }, (_, i) => [names[i] || '', wwpns[i] || ''])
+      .filter(([n, w]) => n || w);
+  }
+
+  /* Nhận 16 số hex, có hoặc không có dấu ngăn; trả về dạng xx:xx:..., giữ nguyên chữ hoa/thường. Sai thì trả '' */
+  function normWwpn(s) {
+    const h = s.replace(/[:\-.\s]/g, '');
+    return /^[0-9a-f]{16}$/i.test(h) ? h.match(/../g).join(':') : '';
+  }
+
+  /* Quy tắc đặt tên theo Fabric OS Command Reference 9.2.x (aliCreate, zoneCreate, cfgCreate) */
+  const ALIAS_MAX = 64, ZONE_MAX = 64;
+  function nameError(name, max) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9_$^-]*$/.test(name)) return `"${name}" không hợp lệ: chỉ dùng chữ không dấu, số và - _ $ ^, bắt đầu bằng chữ hoặc số`;
+    if (name.length > max) return `"${name}" dài ${name.length} ký tự, tối đa ${max}`;
+    return '';
+  }
+
+  /* rows: [{ label, nameEl, wwpnEl }]. Dòng trống hoàn toàn thì bỏ qua, dòng sai thì tô đỏ và báo lỗi */
+  function checkPorts(rows, errors) {
+    const seenName = new Map(), seenWwpn = new Map(), out = [];
+    for (const { label, nameEl, wwpnEl } of rows) {
+      const name = nameEl.value.trim(), raw = wwpnEl.value.trim();
+      if (!name && !raw) continue;
+      const bad = (el, msg) => { el.classList.add('err'); errors.push(`${label}: ${msg}`); };
+      const wwpn = normWwpn(raw), id = wwpn.toLowerCase();
+      if (!name) bad(nameEl, 'thiếu alias');
+      else if (nameError(name, ALIAS_MAX)) bad(nameEl, 'alias ' + nameError(name, ALIAS_MAX));
+      else if (seenName.has(name)) bad(nameEl, `alias "${name}" trùng với ${seenName.get(name)}`);
+      else seenName.set(name, label);
+      if (!raw) bad(wwpnEl, `thiếu pWWN${name ? ` của "${name}"` : ''}`);
+      else if (!wwpn) bad(wwpnEl, `pWWN "${raw}" sai, phải đủ 16 số hex (0-9, a-f)`);
+      else if (seenWwpn.has(id)) bad(wwpnEl, `pWWN ${wwpn} trùng với ${seenWwpn.get(id)}`);
+      else seenWwpn.set(id, label);
+      out.push({ name, wwpn });
+    }
+    return out;
+  }
+
+  function checkZones(zones, errors) {
+    const seen = new Set();
+    zones.forEach(z => {
+      const e = nameError(z, ZONE_MAX);
+      if (e) errors.push('Tên zone ' + e);
+      else if (seen.has(z)) errors.push(`Tên zone "${z}" bị trùng, hãy đổi alias hoặc ký tự nối`);
+      seen.add(z);
+    });
+  }
+
+  function errorText(errors) {
+    const more = errors.length - 10;
+    return `Chưa tạo lệnh, có ${errors.length} lỗi cần sửa:\n` + errors.slice(0, 10).map(e => '• ' + e).join('\n') + (more > 0 ? `\n… và ${more} lỗi nữa` : '');
+  }
+
   let sid = 0, svid = 0;
   const storageKeys = [], serverKeys = [];
 
@@ -460,12 +532,14 @@
     row.className = 'port-row';
     row.id = key;
     row.innerHTML = `
-      <input type="text" id="${key}-name" placeholder="${namePh}" value="${initialName}" autocomplete="off" spellcheck="false" />
-      <input type="text" id="${key}-wwpn" placeholder="${wwpnPh}" value="${initialWwpn}" autocomplete="off" spellcheck="false" />
+      <input type="text" id="${key}-name" placeholder="${namePh}" autocomplete="off" spellcheck="false" />
+      <input type="text" id="${key}-wwpn" placeholder="${wwpnPh}" autocomplete="off" spellcheck="false" />
       <button class="btn-del" onclick="removeRow('${type}','${key}')" title="Remove">×</button>`;
     document.getElementById(`${type}-list`).appendChild(row);
+    document.getElementById(`${key}-name`).value = initialName;
+    document.getElementById(`${key}-wwpn`).value = initialWwpn;
     updateCount(type);
-    
+
     if (!initialName && !initialWwpn) {
       document.getElementById(`${key}-name`).focus();
     }
@@ -476,18 +550,13 @@
     const txtName = document.getElementById(`bulk-${type}-name`);
     const txtWwpn = document.getElementById(`bulk-${type}-wwpn`);
 
-    const names = txtName.value.split('\n').map(s => s.trim()).filter(s => s);
-    const wwpns = txtWwpn.value.split('\n').map(s => s.trim()).filter(s => s);
-
-    if (names.length === 0 && wwpns.length === 0) {
+    const pairs = pairLines(txtName.value, txtWwpn.value);
+    if (!pairs) return;
+    if (!pairs.length) {
       alert("Vui lòng điền dữ liệu trước khi Import!");
       return;
     }
-
-    const maxLen = Math.max(names.length, wwpns.length);
-    for (let i = 0; i < maxLen; i++) {
-      addRow(type, names[i] || '', wwpns[i] || '');
-    }
+    pairs.forEach(([name, wwpn]) => addRow(type, name, wwpn));
 
     txtName.value = '';
     txtWwpn.value = '';
@@ -506,15 +575,16 @@
     document.getElementById(`${type}-count`).textContent = list.length;
   }
 
-  /* Đã loại bỏ .toLowerCase() để giữ nguyên ký tự viết hoa của pWWN */
-  function getEntries(type) {
-    return (type === 'storage' ? storageKeys : serverKeys)
-      .map(k => ({
-        name: document.getElementById(`${k}-name`)?.value.trim() || '',
-        wwpn: document.getElementById(`${k}-wwpn`)?.value.trim() || '',
-        key: k
-      })).filter(e => e.name && e.wwpn);
+  function getRows(type) {
+    return (type === 'storage' ? storageKeys : serverKeys).map((k, i) => ({
+      label: `${type === 'storage' ? 'Storage' : 'Server'} dòng ${i + 1}`,
+      nameEl: document.getElementById(`${k}-name`),
+      wwpnEl: document.getElementById(`${k}-wwpn`)
+    }));
   }
+
+  /* Tên đặt trong ngoặc kép; dấu $ phải có \ đứng trước khi gõ ở dấu nhắc lệnh */
+  const quote = s => `"${s.replace(/\$/g, '\\$')}"`;
 
   function showErr(msg) {
     const el = document.getElementById('err-banner');
@@ -528,14 +598,24 @@
     errEl.style.display = 'none';
     document.querySelectorAll('.port-row input').forEach(i => i.classList.remove('err'));
 
-    const storage = getEntries('storage');
-    const servers = getEntries('server');
+    /* Có lỗi thì không để lại lệnh cũ trên màn hình */
+    document.getElementById('output-card').style.display = 'none';
+    const errors = [];
+    const storageRows = getRows('storage');
+    const ports = checkPorts([...storageRows, ...getRows('server')], errors);
+    const filled = r => r.nameEl.value.trim() || r.wwpnEl.value.trim();
+    const nSto = storageRows.filter(filled).length;
+    const storage = ports.slice(0, nSto), servers = ports.slice(nSto);
     const cfgName = document.getElementById('cfg-name').value.trim() || 'cfg-01';
     const separator = document.getElementById('zone-separator').value || '_';
     const chunkSize = Math.max(1, parseInt(document.getElementById('chunk-size').value) || 8);
 
-    if (!storage.length) { showErr('Please add at least one storage port.'); return; }
-    if (!servers.length) { showErr('Please add at least one server port.'); return; }
+    if (!storage.length) { showErr('Cần ít nhất 1 storage port.'); return; }
+    if (!servers.length) { showErr('Cần ít nhất 1 server port.'); return; }
+    const allZones = servers.flatMap(srv => storage.map(sto => `${srv.name}${separator}${sto.name}`));
+    if (nameError(cfgName, ZONE_MAX)) errors.push('Config name ' + nameError(cfgName, ZONE_MAX));
+    if (!errors.length) checkZones(allZones, errors);
+    if (errors.length) { showErr(errorText(errors)); return; }
 
     const lines = [];
     const now = new Date();
@@ -551,40 +631,41 @@
     lines.push('');
 
     // 1. alicreate
-    lines.push('# ── 1. Alias create ─────────────────────────────────────────────');
+    lines.push('# -- 1. Alias create ---------------------------------------------');
     lines.push('# Storage');
-    storage.forEach(p => lines.push(`alicreate "${p.name}", "${p.wwpn}"`));
+    storage.forEach(p => lines.push(`alicreate ${quote(p.name)}, "${p.wwpn}"`));
     lines.push('# Server');
-    servers.forEach(p => lines.push(`alicreate "${p.name}", "${p.wwpn}"`));
+    servers.forEach(p => lines.push(`alicreate ${quote(p.name)}, "${p.wwpn}"`));
     lines.push('');
 
     // 2. zonecreate
-    lines.push('# ── 2. Zone create ──────────────────────────────────────────────');
-    const allZones = [];
+    lines.push('# -- 2. Zone create ----------------------------------------------');
     servers.forEach(srv => {
       storage.forEach(sto => {
         const z = `${srv.name}${separator}${sto.name}`;
-        lines.push(`zonecreate "${z}", "${sto.name}; ${srv.name}"`);
-        allZones.push(z);
+        lines.push(`zonecreate ${quote(z)}, ${quote(`${sto.name}; ${srv.name}`)}`);
       });
       lines.push('');
     });
     lines.push('');
 
     // 3. cfgcreate / cfgadd
-    lines.push('# ── 3. Config create / add ──────────────────────────────────────');
+    lines.push('# -- 3. Config create / add --------------------------------------');
     for (let i = 0; i < allZones.length; i += chunkSize) {
       const chunk = allZones.slice(i, i + chunkSize).join('; ');
-      if (i === 0) lines.push(`cfgcreate "${cfgName}", "${chunk}"`);
-      else         lines.push(`cfgadd "${cfgName}", "${chunk}"`);
+      if (i === 0) lines.push(`cfgcreate ${quote(cfgName)}, ${quote(chunk)}`);
+      else         lines.push(`cfgadd ${quote(cfgName)}, ${quote(chunk)}`);
       lines.push('');
     }
     lines.push('');
 
     // 4. enable + save
-    lines.push('# ── 4. Enable & save ────────────────────────────────────────────');
-    lines.push(`cfgenable "${cfgName}"`);
-    lines.push('cfgsave');
+    /* cfgenable hỏi "(yes, y, no, n): [no]" nên phải là dòng CUỐI: dán thêm dòng nào phía sau thì dòng đó bị nuốt làm câu trả lời.
+       Không cần cfgsave: cfgenable kết thúc giao dịch và tự ghi flash ("Updating flash ..."). */
+    lines.push('# -- 4. Enable (tu luu vao flash, khong can cfgsave) -------------');
+    lines.push('# CHU Y: lenh nay thay toan bo zoning dang chay tren fabric.');
+    lines.push('# Switch hoi xac nhan thi go y, sau do kiem tra bang cfgactvshow.');
+    lines.push(`cfgenable ${quote(cfgName)}`);
 
     const out = lines.join('\n');
     document.getElementById('output').value = out;
