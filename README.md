@@ -4,6 +4,7 @@ Tạo cấu hình device-alias, zone và zoneset cho Fibre Channel switch (mẫu
 Dùng tại: https://hieptran159.github.io/san-brocade-zone-generator/
 
 - **Import hàng loạt:** dán cột alias và cột pWWN, mỗi dòng một cái. Dòng trống ở giữa được giữ nguyên để hai cột không lệch nhau; hai cột khác số dòng thì công cụ hỏi lại.
+- **Dữ liệu mẫu:** trang mở sẵn 2 storage và 2 server mẫu; khi import, các dòng mẫu của phần đó tự xoá (dòng đã sửa tay thì giữ lại).
 - **Kiểm tra trước khi tạo lệnh:** thiếu alias hoặc pWWN, pWWN không đủ 16 số hex, tên sai ký tự hoặc quá dài, alias / pWWN / tên zone bị trùng.
 - **`cfgenable` là dòng cuối:** switch hỏi xác nhận thì gõ `y`, lệnh tự lưu vào flash nên không cần `cfgsave`. Lệnh này thay toàn bộ zoning đang chạy trên fabric; kiểm tra lại bằng `cfgactvshow`.
 
