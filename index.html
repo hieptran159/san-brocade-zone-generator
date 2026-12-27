@@ -359,7 +359,7 @@
         <div class="bulk-inputs">
           <div>
             <label>Loạt Alias (mỗi dòng 1 cái)</label>
-            <textarea id="bulk-storage-name" placeholder="dell-powerstore-c1fc1_p1&#10;dell-powerstore-c1fc1_p2"></textarea>
+            <textarea id="bulk-storage-name" placeholder="dell-powerstore-ctrA_fc1_p1&#10;dell-powerstore-ctrA_fc1_p2"></textarea>
           </div>
           <div>
             <label>Loạt pWWN (mỗi dòng 1 cái)</label>
@@ -540,7 +540,7 @@
     (type === 'storage' ? storageKeys : serverKeys).push(key);
 
     const isStorage = type === 'storage';
-    const namePh = isStorage ? 'dell-powerstore3200-c1fc1_p1' : 'dell-rs770-db-01-fc1_p1';
+    const namePh = isStorage ? 'dell-powerstore3200-ctrA_fc1_p1' : 'dell-rs770-db-01-fc1_p1';
     const wwpnPh = isStorage ? '58:cc:f0:90:4d:20:54:8c' : '10:00:70:b7:e4:3c:80:ed';
 
     const row = document.createElement('div');
@@ -727,12 +727,12 @@
   const FABRICS = {
     A: {
       fields: { 'cfg-name': 'cfg-01' },
-      storage: [['dell-powerstore-c1fc1_p1', '58:cc:f0:90:4d:20:54:8c', true], ['dell-powerstore-c2fc1_p1', '58:cc:f0:98:4d:20:54:8c', true]],
+      storage: [['dell-powerstore-ctrA_fc1_p1', '58:cc:f0:90:4d:20:54:8c', true], ['dell-powerstore-ctrB_fc1_p1', '58:cc:f0:98:4d:20:54:8c', true]],
       server: [['dell-rs770-db-01-fc1_p1', '10:00:70:b7:e4:3c:80:ed', true], ['dell-rs770-db-02-fc1_p1', '10:00:70:b7:e4:3c:80:ee', true]]
     },
     B: {
       fields: { 'cfg-name': 'cfg-01' },
-      storage: [['dell-powerstore-c1fc1_p2', '58:cc:f0:90:4d:20:54:8d', true], ['dell-powerstore-c2fc1_p2', '58:cc:f0:98:4d:20:54:8d', true]],
+      storage: [['dell-powerstore-ctrA_fc1_p2', '58:cc:f0:90:4d:20:54:8d', true], ['dell-powerstore-ctrB_fc1_p2', '58:cc:f0:98:4d:20:54:8d', true]],
       server: [['dell-rs770-db-01-fc1_p2', '10:00:70:b7:e4:3c:81:ed', true], ['dell-rs770-db-02-fc1_p2', '10:00:70:b7:e4:3c:81:ee', true]]
     }
   };
