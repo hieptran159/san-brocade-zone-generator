@@ -314,6 +314,13 @@
   .btn-import { width: 100%; background: var(--green-dim); border: 1px solid var(--green); border-radius: 6px; padding: 6px; color: var(--green); font-size: 12px; font-weight: 600; cursor: pointer; margin-top: 8px; transition: all .15s; }
   .btn-import:hover { background: var(--green); color: #fff; }
 
+  /* ── Fabric tabs ── */
+  .fabric-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .fabric-tabs button { height: 40px; font-size: 14px; font-weight: 600; font-family: var(--sans); color: var(--text2); background: var(--bg2); border: 1px solid var(--border); border-radius: var(--r); cursor: pointer; transition: all .15s; }
+  .fabric-tabs button:hover { color: var(--text); border-color: var(--text2); }
+  .fabric-tabs button[aria-selected="true"] { color: #fff; background: var(--accent-dim); border-color: var(--accent); }
+  .port-row.sample input { color: var(--text2); font-style: italic; }
+
   /* ── Responsive ── */
   @media (max-width: 600px) {
     .settings-grid { grid-template-columns: 1fr; }
@@ -332,6 +339,14 @@
 </header>
 
 <div class="layout">
+
+  <div class="full">
+    <div class="fabric-tabs" role="tablist" aria-label="Chọn fabric">
+      <button role="tab" id="tab-A" onclick="switchFabric('A')">Fabric A</button>
+      <button role="tab" id="tab-B" onclick="switchFabric('B')">Fabric B</button>
+    </div>
+    <p class="hint">Mỗi fabric là một SAN riêng: chọn fabric, nhập các port cắm vào fabric đó, tạo lệnh rồi dán vào switch của đúng fabric đó. Dòng chữ mờ là dữ liệu mẫu, tự xoá khi import.</p>
+  </div>
 
   <div class="card full">
     <div class="card-header">
@@ -426,7 +441,7 @@
   <div class="full" style="display:flex; flex-direction:column; gap:10px;">
     <div class="err-banner" id="err-banner"></div>
     <button class="btn-gen" onclick="generate()">
-      <span>⚡</span> Generate commands
+      <span>⚡</span> <span id="gen-label">Generate commands</span>
     </button>
   </div>
 
@@ -435,7 +450,7 @@
       <div class="dot dot-r"></div>
       <div class="dot dot-y"></div>
       <div class="dot dot-g"></div>
-      <span class="filename">san-config.txt</span>
+      <span class="filename" id="out-name">san-config.txt</span>
       <div class="output-actions">
         <div class="stats-row" id="stats" style="margin:0;"></div>
         <button class="btn-sm" id="btn-copy" onclick="copyOut()">📋 Copy</button>
@@ -556,7 +571,7 @@
       alert("Vui lòng điền dữ liệu trước khi Import!");
       return;
     }
-    document.querySelectorAll(`#${type}-list .port-row.sample`).forEach(row => removeRow(type, row.id));
+    clearSamples(type);
     pairs.forEach(([name, wwpn]) => addRow(type, name, wwpn));
 
     txtName.value = '';
@@ -602,8 +617,9 @@
     /* Có lỗi thì không để lại lệnh cũ trên màn hình */
     document.getElementById('output-card').style.display = 'none';
     const errors = [];
-    const storageRows = getRows('storage');
-    const ports = checkPorts([...storageRows, ...getRows('server')], errors);
+    const storageRows = getRows('storage'), serverRows = getRows('server');
+    const ports = checkPorts([...storageRows, ...serverRows], errors);
+    checkOtherFabric([...storageRows, ...serverRows], errors);
     const filled = r => r.nameEl.value.trim() || r.wwpnEl.value.trim();
     const nSto = storageRows.filter(filled).length;
     const storage = ports.slice(0, nSto), servers = ports.slice(nSto);
@@ -623,7 +639,7 @@
     const ts = now.toISOString().slice(0, 16).replace('T', ' ');
 
     lines.push(`# ================================================================`);
-    lines.push(`# Brocade SAN Zone Config`);
+    lines.push(`# Brocade SAN Zone Config - FABRIC ${fabric}`);
     lines.push(`# Generated : ${ts}`);
     lines.push(`# Storage   : ${storage.length} port(s)`);
     lines.push(`# Servers   : ${servers.length} port(s)`);
@@ -664,13 +680,14 @@
     /* cfgenable hỏi "(yes, y, no, n): [no]" nên phải là dòng CUỐI: dán thêm dòng nào phía sau thì dòng đó bị nuốt làm câu trả lời.
        Không cần cfgsave: cfgenable kết thúc giao dịch và tự ghi flash ("Updating flash ..."). */
     lines.push('# -- 4. Enable (tu luu vao flash, khong can cfgsave) -------------');
-    lines.push('# CHU Y: lenh nay thay toan bo zoning dang chay tren fabric.');
+    lines.push(`# CHU Y: lenh nay thay toan bo zoning dang chay tren fabric ${fabric}.`);
     lines.push('# Switch hoi xac nhan thi go y, sau do kiem tra bang cfgactvshow.');
     lines.push(`cfgenable ${quote(cfgName)}`);
 
     const out = lines.join('\n');
     document.getElementById('output').value = out;
 
+    document.getElementById('out-name').textContent = fileName();
     const card = document.getElementById('output-card');
     card.style.display = 'block';
     card.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -693,28 +710,90 @@
     });
   }
 
+  const fileName = () => `san-zone-fabric-${fabric}-${document.getElementById('cfg-name').value.trim() || 'cfg-01'}.txt`;
+
   function downloadOut() {
     const text = document.getElementById('output').value;
-    const cfgName = document.getElementById('cfg-name').value.trim() || 'cfg-01';
     const blob = new Blob([text], { type: 'text/plain' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `san-zone-${cfgName}.txt`;
+    a.download = fileName();
     a.click();
   }
 
-  /* Dữ liệu mẫu: tự xoá khi import dữ liệu thật; dòng nào đã sửa tay thì giữ lại */
-  const SAMPLE = {
-    storage: [['dell-powerstore-c1fc1_p1', '58:cc:f0:90:4d:20:54:8c'], ['dell-powerstore-c1fc1_p2', '58:cc:f0:90:4d:20:54:8d']],
-    server: [['dell-rs770-db-01-fc1_p1', '10:00:70:b7:e4:3c:80:ed'], ['dell-rs770-db-02-fc1_p1', '10:00:70:b7:e4:3c:80:ee']]
+  const LIST = { storage: 'storage-list', server: 'server-list' };
+  const FIELDS = ['cfg-name', 'bulk-storage-name', 'bulk-storage-wwpn', 'bulk-server-name', 'bulk-server-wwpn'];
+  /* Dữ liệu mẫu (true = dòng mẫu): tự xoá khi import dữ liệu thật; dòng nào đã sửa tay thì giữ lại */
+  const FABRICS = {
+    A: {
+      fields: { 'cfg-name': 'cfg-01' },
+      storage: [['dell-powerstore-c1fc1_p1', '58:cc:f0:90:4d:20:54:8c', true], ['dell-powerstore-c2fc1_p1', '58:cc:f0:98:4d:20:54:8c', true]],
+      server: [['dell-rs770-db-01-fc1_p1', '10:00:70:b7:e4:3c:80:ed', true], ['dell-rs770-db-02-fc1_p1', '10:00:70:b7:e4:3c:80:ee', true]]
+    },
+    B: {
+      fields: { 'cfg-name': 'cfg-01' },
+      storage: [['dell-powerstore-c1fc1_p2', '58:cc:f0:90:4d:20:54:8d', true], ['dell-powerstore-c2fc1_p2', '58:cc:f0:98:4d:20:54:8d', true]],
+      server: [['dell-rs770-db-01-fc2_p1', '10:00:70:b7:e4:3c:81:ed', true], ['dell-rs770-db-02-fc2_p1', '10:00:70:b7:e4:3c:81:ee', true]]
+    }
   };
-  for (const type in SAMPLE) {
-    SAMPLE[type].forEach(([name, wwpn]) => addRow(type, name, wwpn));
-    document.querySelectorAll(`#${type}-list .port-row`).forEach(row => {
-      row.classList.add('sample');
-      row.addEventListener('input', () => row.classList.remove('sample'));
+  function hideOutput() {
+    document.getElementById('output-card').style.display = 'none';
+    document.getElementById('err-banner').style.display = 'none';
+  }
+
+  /* ── Fabric A / B: mỗi fabric có danh sách port và cấu hình riêng, thẻ nào đang mở thì tạo lệnh cho fabric đó ── */
+  let fabric = 'A';
+  const rowEls = type => [...document.querySelectorAll(`#${LIST[type]} .port-row`)];
+  const clearSamples = type => rowEls(type).filter(r => r.classList.contains('sample')).forEach(r => r.querySelector('button').click());
+
+  function saveFabric() {
+    const f = FABRICS[fabric];
+    FIELDS.forEach(id => { const e = document.getElementById(id); f.fields[id] = e.type === 'checkbox' ? e.checked : e.value; });
+    for (const type in LIST) {
+      f[type] = rowEls(type).map(r => [...[...r.querySelectorAll('input')].map(i => i.value.trim()), r.classList.contains('sample')])
+        .filter(([name, wwpn]) => name || wwpn);
+    }
+  }
+
+  function showFabric(k) {
+    fabric = k;
+    const f = FABRICS[k];
+    FIELDS.forEach(id => { const e = document.getElementById(id); if (e.type === 'checkbox') e.checked = !!f.fields[id]; else e.value = f.fields[id] ?? ''; });
+    for (const type in LIST) {
+      rowEls(type).forEach(r => r.querySelector('button').click());
+      f[type].forEach(([name, wwpn, sample]) => {
+        addRow(type, name, wwpn);
+        if (!sample) return;
+        const row = rowEls(type).at(-1);
+        row.classList.add('sample');
+        row.addEventListener('input', () => row.classList.remove('sample'));
+      });
+    }
+    for (const x in FABRICS) document.getElementById(`tab-${x}`).setAttribute('aria-selected', x === k);
+    document.getElementById('gen-label').textContent = `Generate commands – Fabric ${k}`;
+    hideOutput();
+  }
+
+  function switchFabric(k) {
+    if (k === fabric) return;
+    saveFabric();
+    showFabric(k);
+  }
+
+  /* Một cổng FC chỉ cắm vào một fabric, nên pWWN có ở cả hai bên là nhập nhầm */
+  function checkOtherFabric(rows, errors) {
+    const o = fabric === 'A' ? 'B' : 'A';
+    const used = new Map([...FABRICS[o].storage, ...FABRICS[o].server].filter(r => !r[2]).map(([name, wwpn]) => [normWwpn(wwpn).toLowerCase(), name]));
+    used.delete('');
+    rows.forEach(({ label, wwpnEl }) => {
+      const wwpn = normWwpn(wwpnEl.value), id = wwpn.toLowerCase();
+      if (!used.has(id)) return;
+      wwpnEl.classList.add('err');
+      errors.push(`${label}: pWWN ${wwpn} đã nhập ở Fabric ${o} ("${used.get(id)}"), mỗi cổng FC chỉ cắm vào một fabric`);
     });
   }
+
+  showFabric('A');
 </script>
 </body>
 </html>
